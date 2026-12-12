@@ -382,26 +382,30 @@ function navigate(index) {
   if (index <= activeStep || collect(index) !== null) showStep(index);
   menus.forEach(menu => { menu.value = String(activeStep); });
 }
+let exportUrl = null;
+function offerPdf(blob, message) {
+ if (exportUrl) URL.revokeObjectURL(exportUrl);
+ exportUrl = URL.createObjectURL(blob);
+ const link = document.createElement('a'); link.href = exportUrl; link.download = 'MGS-Personalbogen.pdf';
+ link.textContent = 'PDF herunterladen'; link.style.cssText = 'display:block;margin-top:12px;padding:12px;background:#222;color:white;border-radius:8px;text-align:center;font-weight:bold';
+ feedback.replaceChildren(document.createTextNode(message), link);
+}
 async function finish() {
  if (collect(steps.length) === null || next.disabled) return;
- if (!confirmed || !signatureValid()) { document.getElementById("sign-status").textContent="Bitte bestätigen und unterschreiben Sie zuerst."; return; }
+ if (!confirmed || !signatureValid()) { document.getElementById('sign-status').textContent='Bitte bestätigen und unterschreiben Sie zuerst.'; return; }
  feedback.hidden = false;
+ let blob;
+ try { blob = filledPdf(form); } catch(e) { feedback.textContent = 'PDF konnte nicht erstellt werden. Fehler: '+ (e.name || 'Unbekannt'); return; }
  try {
-  const file = new File([filledPdf(form)], 'MGS-Personalbogen.pdf', {type:'application/pdf'});
-  if (navigator.share && navigator.canShare && navigator.canShare({files:[file]})) {
+  const file = new File([blob], 'MGS-Personalbogen.pdf', {type:'application/pdf'});
+  if (navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))) {
    await navigator.share({files:[file]});
-   feedback.textContent = 'PDF geteilt. Bitte prüfen Sie in WhatsApp, ob die Nachricht gesendet wurde.';
-  } else {
-   const url = URL.createObjectURL(file);
-   const link = document.createElement('a'); link.href = url; link.download = file.name;
-   link.textContent = 'PDF herunterladen';
-   feedback.replaceChildren(document.createTextNode('Direktes Teilen ist hier nicht verfügbar. Bitte PDF herunterladen und in WhatsApp als Dokument senden. '), link);
-   setTimeout(() => URL.revokeObjectURL(url), 300000);
+   offerPdf(blob, 'PDF geteilt. Bitte prüfen Sie den Versand in WhatsApp.'); return;
   }
- } catch(e) {
-  feedback.textContent = e.name === 'AbortError' ? 'Teilen abgebrochen. Sie können es erneut versuchen.' : 'PDF konnte nicht geteilt werden. Bitte öffnen Sie das Formular in Safari oder Chrome.';
- }
+ } catch(e) { /* Download remains available even when sharing fails. */ }
+ offerPdf(blob, 'Direktes Teilen nicht möglich. Bitte PDF herunterladen und in WhatsApp als Dokument senden. Ihre Eingaben bleiben erhalten.');
 }
+window.addEventListener('pagehide', () => { if(exportUrl) URL.revokeObjectURL(exportUrl); });
 nav.forEach((button, index) => button.addEventListener('click', () => navigate(index)));
 menus.forEach(menu => menu.addEventListener('change', () => navigate(Number(menu.value))));
 back.addEventListener('click', () => navigate(activeStep - 1));
